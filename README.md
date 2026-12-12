@@ -99,6 +99,23 @@ Owners may also toggle whether the deck is listed publicly. Agents and
 editors can never set passwords or change publication — that is owner-only,
 enforced server-side.
 
+Public manifests may add `publicSlug` for a readable alias on the public
+view-only host: `/<publicSlug>` and `/<publicSlug>/` serve the same native viewer
+as `/d/<documentId>`, preserving `?slide=2&lang=ja` deep links. Slugs are 1–64
+lowercase ASCII letters/digits/hyphens, start and end with a letter/digit, and
+cannot use service route names (`agents`, `healthz`, `api`, `auth`, `d`,
+`presentation`, `mcp`, `decks`, `themes`, `engine`, `collaboration`). Duplicate
+slugs are unavailable rather than choosing a document. Document IDs remain the
+stable canonical identity; aliases do not apply on private hosts. Set aliases
+in source before deployment; changes to existing aliases require a host restart.
+
+For a deliberately ungated publication, the source manifest must explicitly set
+both `"public": true` and `"publicAccess": "open"`. This bypasses only the shared
+host password for that document; an owner-set per-deck password still wins.
+Omitting `publicAccess` preserves existing gating. These source settings are
+publication decisions, not agent/editor API permissions. Public viewers remain
+read-only, with author metadata stripped and private APIs/assets protected.
+
 `Dockerfile` builds the hosted image (engine only, content mounted at
 `/content`).
 
