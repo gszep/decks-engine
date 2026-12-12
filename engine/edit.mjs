@@ -627,7 +627,8 @@ const publicCopy = (abs, body) => {
 };
 // Public view gating: a deck-specific password (owner-set, stored as a salted
 // verifier in .history/view.json) overrides the host-wide DECKS_VIEW_PASSWORD
-// for this deck only; decks without one keep the legacy global behaviour.
+// for this deck only. An explicitly open public manifest skips only the global
+// fallback; an owner-set verifier always wins.
 // The cookie is document-bound in both modes (HMAC over the documentId), so
 // unlocking one deck never unlocks another, and changing a deck's password
 // invalidates its prior unlock cookie.
@@ -638,6 +639,8 @@ const viewStore = createVerifierStore(DECK_DIR, documentId);
 const viewGate = () => {
   const verifier = viewStore.load();
   if (verifier) return { verifier, cookie: cookieValue(verifier.hash, documentId) };
+  const manifest = readManifest();
+  if (manifest.public === true && manifest.publicAccess === "open") return null;
   return VIEW_PASSWORD ? { global: true, cookie: viewToken } : null;
 };
 const viewToken = VIEW_PASSWORD ? viewDigest(VIEW_PASSWORD).toString("hex") : "";

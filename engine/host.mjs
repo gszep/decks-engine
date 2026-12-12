@@ -31,6 +31,22 @@ const escapeHtml = (value) => String(value).replaceAll("&", "&amp;").replaceAll(
 
 const byDocument = new Map();
 const byDeck = new Map();
+const byPublicSlug = new Map();
+const reservedSlugs = new Set(["agents", "healthz", "api", "auth", "d", "presentation", "mcp", "decks", "themes", "engine", "collaboration"]);
+const registerPublicSlug = (deck) => {
+  const slug = deck.manifest.publicSlug;
+  if (!PUBLIC_VIEW_ONLY || deck.manifest.public !== true || typeof slug !== "string"
+      || !/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(slug) || reservedSlugs.has(slug)) return;
+  // Ambiguous aliases fail closed; document-ID URLs remain available.
+  if (byPublicSlug.has(slug)) {
+    byPublicSlug.set(slug, null);
+    console.error(`public slug ${slug} is ambiguous; use document-ID URLs`);
+  } else byPublicSlug.set(slug, deck);
+};
+const publicSlugFromPath = (pathname) => {
+  const match = pathname.match(/^\/([a-z0-9-]+)\/?$/);
+  return match ? match[1] : null;
+};
 const decks = [];
 const discoverDeck = (deckId) => {
   const file = path.join(deckRoot, deckId, "deck.json");
@@ -48,7 +64,7 @@ const discoverDeck = (deckId) => {
   } catch { return null; }
 };
 for (const entry of readdirSync(deckRoot).map(discoverDeck)) {
-  if (entry) { decks.push(entry); byDocument.set(entry.documentId, entry); byDeck.set(entry.deckId, entry); }
+  if (entry) { decks.push(entry); byDocument.set(entry.documentId, entry); byDeck.set(entry.deckId, entry); registerPublicSlug(entry); }
 }
 decks.sort((a, b) => String(a.manifest.name).localeCompare(String(b.manifest.name)));
 
@@ -124,14 +140,14 @@ const startDeck = (deck) => {
 const rescan = async () => {
   const fresh = readdirSync(deckRoot).map(discoverDeck).filter(Boolean);
   if (!fresh.length) return;
-  for (const deck of fresh) { decks.push(deck); byDocument.set(deck.documentId, deck); byDeck.set(deck.deckId, deck); }
+  for (const deck of fresh) { decks.push(deck); byDocument.set(deck.documentId, deck); byDeck.set(deck.deckId, deck); registerPublicSlug(deck); }
   decks.sort((a, b) => String(a.manifest.name).localeCompare(String(b.manifest.name)));
   console.log(`discovered ${fresh.length} new deck(s): ${fresh.map((deck) => deck.deckId).join(", ")}`);
 };
 
 const documentFromPath = (pathname) => {
   const match = pathname.match(/^\/(?:d|presentation\/d|mcp\/d)\/([A-Za-z0-9_-]{12,128})(?:\/|$)/);
-  return match && byDocument.get(match[1]);
+  return match ? byDocument.get(match[1]) : byPublicSlug.get(publicSlugFromPath(pathname));
 };
 const documentFromReferer = (req) => {
   try { return documentFromPath(new URL(req.headers.referer || "").pathname); } catch { return null; }
@@ -285,6 +301,9 @@ const server = createServer(async (req, res) => {
     return;
   }
   const explicit = documentFromPath(url.pathname);
+  if (byPublicSlug.has(publicSlugFromPath(url.pathname)) && !explicit) {
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }); res.end("Ambiguous public deck"); return;
+  }
   if (/^\/(?:d|presentation\/d|mcp\/d)\//.test(url.pathname) && !explicit) {
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }); res.end("Unknown deck"); return;
   }
@@ -295,7 +314,8 @@ const server = createServer(async (req, res) => {
   const deck = routeDeck(req, url.pathname);
   let target = req.url;
   let setCookie = false;
-  if (url.pathname === `/d/${deck.documentId}` || url.pathname === `/d/${deck.documentId}/`) {
+  if (url.pathname === `/d/${deck.documentId}` || url.pathname === `/d/${deck.documentId}/`
+      || byPublicSlug.get(publicSlugFromPath(url.pathname)) === deck) {
     const query = new URLSearchParams(url.searchParams); query.set("mode", "present");
     target = `/presentation/d/${deck.documentId}?${query}`; setCookie = true;
   } else if (url.pathname === `/presentation/d/${deck.documentId}`) setCookie = true;
